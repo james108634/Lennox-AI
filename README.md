@@ -49,7 +49,7 @@ Every tool execution—approved, denied, or failed—is appended to `logs/audit.
 ## Quick Install (Ubuntu 24.04 / 26.04 LTS)
 
 ~~~bash
-git clone <your-repo-url> ~/lennox-ai
+git clone https://github.com/james108634/Lennox-AI.git ~/lennox-ai
 cd ~/lennox-ai
 bash scripts/install.sh
 ~~~
