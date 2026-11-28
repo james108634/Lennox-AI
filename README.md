@@ -72,3 +72,4 @@ journalctl --user -u lennox-daemon.service -f
 curl -s http://127.0.0.1:47821/health
 ~~~
 # Lennox-AI
+# Lennox-AI
