@@ -38,6 +38,32 @@ function resolveServiceName(raw) {
 }
 
 export function planActions(text) {
+  // Open website or web search in default browser (Tier 2)
+  const searchMatch = q.match(/\b(?:search(?: google)? for|google)\s+(.+)$/i);
+  if (searchMatch && !/\b(status|driver|wifi|wi-fi|bluetooth|screenshot|service|log)\b/i.test(q)) {
+    const query = searchMatch[1].replace(/[.?!]+$/, "").trim();
+    return [{ tool: "open_url", args: { url: `https://www.google.com/search?q=${encodeURIComponent(query)}` } }];
+  }
+
+  const openMatch = q.match(/\b(?:open|launch|go to|visit)\s+(?:the\s+)?([a-z0-9.-]+(?:\.[a-z]{2,})?(?:\/\S*)?)\b/i);
+  if (openMatch) {
+    const rawSite = openMatch[1].toLowerCase().replace(/[.?!]+$/, "");
+    const shortcuts = {
+      google: "https://www.google.com",
+      youtube: "https://www.youtube.com",
+      github: "https://github.com",
+      gmail: "https://mail.google.com",
+      ubuntu: "https://ubuntu.com",
+      canonical: "https://canonical.com"
+    };
+    if (shortcuts[rawSite]) {
+      return [{ tool: "open_url", args: { url: shortcuts[rawSite] } }];
+    }
+    if (/^[a-z0-9-]+\.[a-z]{2,}(?:\/\S*)?$/i.test(rawSite)) {
+      return [{ tool: "open_url", args: { url: `https://${rawSite}` } }];
+    }
+  }
+
   const clean = normalizeSpokenLinux(text);
   const actions = [];
 
