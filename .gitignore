@@ -6,3 +6,4 @@ logs/
 *.wav
 __pycache__/
 *.pyc
+config/system-profile.json
