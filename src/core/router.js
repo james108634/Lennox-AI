@@ -38,14 +38,21 @@ function resolveServiceName(raw) {
 }
 
 export function planActions(text) {
-  // Open website or web search in default browser (Tier 2)
-  const searchMatch = q.match(/\b(?:search(?: google)? for|google)\s+(.+)$/i);
-  if (searchMatch && !/\b(status|driver|wifi|wi-fi|bluetooth|screenshot|service|log)\b/i.test(q)) {
-    const query = searchMatch[1].replace(/[.?!]+$/, "").trim();
-    return [{ tool: "open_url", args: { url: `https://www.google.com/search?q=${encodeURIComponent(query)}` } }];
+
+  const clean = normalizeSpokenLinux(text);
+  const actions = [];
+
+  // Tier 2: Open website or web search in default browser
+  const urlSearchMatch = clean.match(/\b(?:search(?: google)? for|google)\s+(.+)$/i);
+  if (urlSearchMatch && !/\b(status|driver|wifi|wi-fi|bluetooth|screenshot|service|log|package|packages)\b/i.test(clean)) {
+    const query = urlSearchMatch[1].replace(/[.?!]+$/, "").trim();
+    actions.push({
+      name: "open_url",
+      args: { url: `https://www.google.com/search?q=${encodeURIComponent(query)}` }
+    });
   }
 
-  const openMatch = q.match(/\b(?:open|launch|go to|visit)\s+(?:the\s+)?([a-z0-9.-]+(?:\.[a-z]{2,})?(?:\/\S*)?)\b/i);
+  const openMatch = clean.match(/\b(?:open|launch|go to|visit)\s+(?:the\s+)?([a-z0-9.-]+(?:\.[a-z]{2,})?(?:\/\S*)?)\b/i);
   if (openMatch) {
     const rawSite = openMatch[1].toLowerCase().replace(/[.?!]+$/, "");
     const shortcuts = {
@@ -57,15 +64,11 @@ export function planActions(text) {
       canonical: "https://canonical.com"
     };
     if (shortcuts[rawSite]) {
-      return [{ tool: "open_url", args: { url: shortcuts[rawSite] } }];
-    }
-    if (/^[a-z0-9-]+\.[a-z]{2,}(?:\/\S*)?$/i.test(rawSite)) {
-      return [{ tool: "open_url", args: { url: `https://${rawSite}` } }];
+      actions.push({ name: "open_url", args: { url: shortcuts[rawSite] } });
+    } else if (/^[a-z0-9-]+\.[a-z]{2,}(?:\/\S*)?$/i.test(rawSite)) {
+      actions.push({ name: "open_url", args: { url: `https://${rawSite}` } });
     }
   }
-
-  const clean = normalizeSpokenLinux(text);
-  const actions = [];
 
   const looksLikeWriting = WRITING_STARTERS.test(clean);
   const explicitLocalCheck = /\b(check|diagnose|inspect|restart|restore|reset|reload|flush|system status|my wifi|my network|my drivers|my hardware|my status|screenshot|screen shot)\b/i.test(clean);

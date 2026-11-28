@@ -85,6 +85,22 @@ function getPackageCommands(adapter, pkgName) {
 
 export async function executeTool(name, rawArgs, { profile, askApproval, announce }) {
   const args = typeof rawArgs === 'string' ? JSON.parse(rawArgs || '{}') : (rawArgs || {});
+  if (name === 'open_url') {
+    let target = String(args.url || '').trim();
+    if (!target) throw new Error('No URL or site provided.');
+    if (!/^https?:\/\//i.test(target)) {
+      target = 'https://' + target;
+    }
+    const parsed = new URL(target);
+    if (!['http:', 'https:'].includes(parsed.protocol)) {
+      throw new Error('Only http and https URLs are allowed.');
+    }
+    await execFileAsync('xdg-open', [parsed.toString()], { timeout: 8000 });
+    await logAudit({ tool: name, tier: 2, command: `xdg-open ${parsed.toString()}`, status: 'executed' });
+    return `Opened ${parsed.toString()} in your default browser.`;
+  }
+
+
 
   // TIER 1: READ-ONLY
   if (name === 'get_system_status') {
