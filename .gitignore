@@ -1,0 +1,8 @@
+node_modules/
+.venv/
+bin/
+models/
+logs/
+*.wav
+__pycache__/
+*.pyc

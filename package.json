@@ -1,0 +1,14 @@
+{
+  "name": "lennox-ai",
+  "version": "0.1.0",
+  "description": "Local-first, voice-first native AI assistant for Linux",
+  "type": "module",
+  "main": "src/core/index.js",
+  "scripts": {
+    "start": "node src/core/index.js",
+    "scan": "node src/profiler/scan.js",
+    "voice": "node src/core/index.js --voice",
+    "daemon": "node src/core/daemon.js",
+    "ui": "bash scripts/launch-ui.sh"
+  }
+}

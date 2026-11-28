@@ -1,0 +1,120 @@
+{
+  "scannedAt": "2026-11-28T06:42:25.163Z",
+  "hostname": "james1",
+  "user": "james",
+  "os": {
+    "id": "ubuntu",
+    "idLike": [
+      "debian"
+    ],
+    "name": "Ubuntu",
+    "prettyName": "Ubuntu 26.04.1 LTS",
+    "version": "26.04",
+    "codename": "resolute"
+  },
+  "adapter": {
+    "family": "debian",
+    "pkgManager": "apt",
+    "pkgQuery": "dpkg",
+    "firewall": "ufw",
+    "serviceManager": "systemd"
+  },
+  "hardware": {
+    "arch": "x64",
+    "kernel": "7.0.0-44-generic",
+    "cpuModel": "AMD A12-9720P RADEON R7, 12 COMPUTE CORES 4C+8G",
+    "cpuCores": 4,
+    "totalRamGB": 14.07,
+    "freeRamGB": 9.41,
+    "gpus": [
+      "VGA compatible controller: Advanced Micro Devices, Inc. [AMD/ATI] Wani [Radeon R5/R6/R7 Graphics] (rev c8)"
+    ],
+    "networkControllers": [
+      "Ethernet controller: Realtek Semiconductor Co., Ltd. RTL8111/8168/8211/8411 PCI Express Gigabit Ethernet Controller (rev 15)",
+      "Network controller: Intel Corporation Wireless 7265 (rev 59)"
+    ],
+    "disks": [
+      {
+        "source": "/dev/sda2",
+        "size": "457G",
+        "used": "78G",
+        "avail": "356G",
+        "usePercent": "18%",
+        "mount": "/"
+      },
+      {
+        "source": "efivarfs",
+        "size": "128K",
+        "used": "54K",
+        "avail": "70K",
+        "usePercent": "44%",
+        "mount": "/sys/firmware/efi/efivars"
+      },
+      {
+        "source": "/dev/sda1",
+        "size": "1.1G",
+        "used": "6.4M",
+        "avail": "1.1G",
+        "usePercent": "1%",
+        "mount": "/boot/efi"
+      }
+    ]
+  },
+  "environment": {
+    "desktop": "ubuntu:GNOME",
+    "sessionType": "wayland",
+    "audioServer": "PipeWire",
+    "polkitAvailable": true,
+    "networkDevices": [
+      {
+        "device": "wlo1",
+        "type": "wifi",
+        "state": "connected",
+        "connection": "Verizon_YT96XJ"
+      },
+      {
+        "device": "lo",
+        "type": "loopback",
+        "state": "connected (externally)",
+        "connection": "lo"
+      },
+      {
+        "device": "70\\",
+        "type": "4E\\",
+        "state": "E0\\",
+        "connection": "BA\\"
+      },
+      {
+        "device": "p2p-dev-wlo1",
+        "type": "wifi-p2p",
+        "state": "disconnected",
+        "connection": null
+      },
+      {
+        "device": "eno1",
+        "type": "ethernet",
+        "state": "unavailable",
+        "connection": null
+      }
+    ],
+    "failedSystemdUnits": []
+  },
+  "ollama": {
+    "running": true,
+    "baseUrl": "http://127.0.0.1:11434",
+    "models": [
+      {
+        "name": "qwen2.5:1.5b",
+        "sizeGB": 0.92
+      },
+      {
+        "name": "qwen2.5:3b",
+        "sizeGB": 1.8
+      },
+      {
+        "name": "llama3:latest",
+        "sizeGB": 4.34
+      }
+    ]
+  }
+}
