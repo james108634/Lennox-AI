@@ -19,6 +19,7 @@ const CONFIG_PATH = path.resolve(ROOT_DIR, 'config/lennox.json');
 const UI_SCRIPT = path.resolve(ROOT_DIR, 'src/ui/app.py');
 const PORT = Number(process.env.LENNOX_PORT || 47821);
 const HOST = '127.0.0.1';
+const IS_HEADLESS = ['1', 'true', 'yes'].includes(String(process.env.LENNOX_HEADLESS || '').toLowerCase());
 const MAX_HISTORY_MESSAGES = 4;
 
 let profile = null;
@@ -27,16 +28,24 @@ let messages = [];
 let listener = null;
 let voiceInitPromise = null;
 let modelReady = false;
-let wakeEnabled = true;
+let wakeEnabled = !IS_HEADLESS;
 let voiceState = 'idle';
 let queuedWakeCommand = null;
 const pendingApprovals = new Map();
 const eventClients = new Set();
 
 function buildSystemPrompt(prof) {
-  return `You are Lennox, a local-first native AI assistant on ${prof.os.prettyName} (${prof.adapter.family}/${prof.adapter.pkgManager}, ${prof.hardware.totalRamGB}GB RAM).
-You DO have local Linux diagnostic access and Polkit-gated control. Never say you lack device access.
+  const domain = prof?.domain || 'thefortress.tech';
+  return `You are Lennox, a local-first native AI assistant on ${prof.os.prettyName} (${prof.adapter.family}/${prof.adapter.pkgManager}, ${prof.hardware.totalRamGB}GB RAM) for ${domain}.
+You DO have local Linux diagnostic access and Polkit-gated control when tools execute. Never claim a command, service restart, URL open, or file change occurred unless an executed tool result in this turn confirms it.
 Keep answers natural and brief (2 sentences max for system summaries, suitable for speaking aloud). Never repeat bullet lists already shown on screen.`;
+}
+
+function selectModel(route) {
+  if (route === 'coding' && config?.models?.code) {
+    return config.models.code;
+  }
+  return config?.models?.chat || 'qwen2.5:1.5b';
 }
 
 function trimHistory() {
@@ -57,7 +66,7 @@ function broadcastEvent(event, data) {
 }
 
 function ensureUiVisible() {
-  if (eventClients.size > 0) return;
+  if (IS_HEADLESS || eventClients.size > 0) return;
   try {
     const child = spawn('/usr/bin/python3', [UI_SCRIPT], {
       detached: true,
@@ -72,6 +81,7 @@ function ensureUiVisible() {
 }
 
 async function ensureVoice() {
+  if (IS_HEADLESS) return null;
   if (listener) return listener;
   if (!voiceInitPromise) {
     voiceInitPromise = (async () => {
@@ -159,10 +169,12 @@ const server = http.createServer(async (req, res) => {
     if (req.method === 'GET' && url.pathname === '/health') {
       return sendJson(res, 200, {
         ok: true,
+        headless: IS_HEADLESS,
         os: profile.os.prettyName,
         adapter: `${profile.adapter.family}/${profile.adapter.pkgManager}`,
         desktop: profile.environment.desktop,
         model: config.models.chat,
+        codeModel: config.models.code || config.models.chat,
         modelReady,
         voiceReady: Boolean(listener),
         wakeEnabled,
@@ -180,7 +192,6 @@ const server = http.createServer(async (req, res) => {
       res.write(`event: state_change\ndata: ${JSON.stringify({ state: voiceState, wakeEnabled })}\n\n`);
       eventClients.add(res);
 
-      // Flush a pending wake command that triggered UI launch
       if (queuedWakeCommand && Date.now() - queuedWakeCommand.ts < 8000) {
         const cmd = queuedWakeCommand.text;
         queuedWakeCommand = null;
@@ -210,6 +221,7 @@ const server = http.createServer(async (req, res) => {
 
     if (req.method === 'POST' && url.pathname === '/scan') {
       profile = await runSystemScan();
+      if (config?.domain) profile.domain = config.domain;
       messages[0] = { role: 'system', content: buildSystemPrompt(profile) };
       return sendJson(res, 200, { ok: true, profile });
     }
@@ -217,8 +229,10 @@ const server = http.createServer(async (req, res) => {
     if (req.method === 'POST' && url.pathname === '/wake') {
       const { enabled } = await readJsonBody(req);
       wakeEnabled = Boolean(enabled);
-      const vl = await ensureVoice();
-      vl.setWakeEnabled(wakeEnabled);
+      if (!IS_HEADLESS) {
+        const vl = await ensureVoice();
+        if (vl) vl.setWakeEnabled(wakeEnabled);
+      }
       broadcastEvent('state_change', { state: wakeEnabled ? 'listening' : 'idle', wakeEnabled });
       return sendJson(res, 200, { ok: true, wakeEnabled });
     }
@@ -233,35 +247,39 @@ const server = http.createServer(async (req, res) => {
     }
 
     if (req.method === 'POST' && url.pathname === '/voice/capture/start') {
+      if (IS_HEADLESS) return sendJson(res, 400, { ok: false, error: 'Voice capture disabled in headless mode' });
       const vl = await ensureVoice();
       vl.startAutoCapture();
       return sendJson(res, 200, { ok: true });
     }
 
     if (req.method === 'POST' && url.pathname === '/voice/capture/stop') {
+      if (IS_HEADLESS) return sendJson(res, 400, { ok: false, error: 'Voice capture disabled in headless mode' });
       const vl = await ensureVoice();
       vl.stopAutoCapture();
       return sendJson(res, 200, { ok: true });
     }
 
-    // Legacy endpoints kept for compatibility
     if (req.method === 'POST' && url.pathname === '/voice/start') {
+      if (IS_HEADLESS) return sendJson(res, 400, { ok: false, error: 'Voice capture disabled in headless mode' });
       const vl = await ensureVoice();
       vl.startRecording();
       return sendJson(res, 200, { ok: true });
     }
 
     if (req.method === 'POST' && url.pathname === '/voice/stop') {
+      if (IS_HEADLESS) return sendJson(res, 400, { ok: false, error: 'Voice capture disabled in headless mode' });
       const vl = await ensureVoice();
       const text = await vl.stopRecordingAndTranscribe();
       return sendJson(res, 200, { ok: true, text });
     }
 
     if (req.method === 'POST' && url.pathname === '/chat') {
-      const { text, speak: shouldSpeak = true } = await readJsonBody(req);
+      const { text, speak: shouldSpeak = !IS_HEADLESS } = await readJsonBody(req);
       const userText = (text || '').trim();
       if (!userText) return sendJson(res, 400, { ok: false, error: 'Empty prompt' });
 
+      const allowSpeak = Boolean(shouldSpeak) && !IS_HEADLESS;
       if (listener) listener.pauseWake();
       let resumedAfterTts = false;
 
@@ -295,7 +313,7 @@ const server = http.createServer(async (req, res) => {
         const id = crypto.randomUUID();
         activeApprovalIds.push(id);
         sendEvent('approval_required', { id, tier, tool, command, reason });
-        if (shouldSpeak) {
+        if (allowSpeak) {
           speak(`Approval required. ${reason}. Check the window to confirm.`).catch(() => {});
         }
         return new Promise((resolve) => {
@@ -306,13 +324,16 @@ const server = http.createServer(async (req, res) => {
       const announce = (msg) => sendEvent('status', { message: msg });
 
       const plan = planActions(userText);
+      const activeModel = selectModel(plan.route);
       sendEvent('route', {
         route: plan.route,
+        model: activeModel,
         actions: plan.actions.map((a) => a.name)
       });
 
       let promptForModel = userText;
-      let maxTokens = 160;
+      let maxTokens = plan.route === 'coding' ? 320 : 160;
+      const executedActions = [];
 
       if (plan.actions.length > 0) {
         const results = [];
@@ -325,10 +346,12 @@ const server = http.createServer(async (req, res) => {
               announce
             });
             results.push(out);
+            executedActions.push({ name: action.name, args: action.args, ok: true, output: out });
             sendEvent('tool_result', { name: action.name, output: out });
           } catch (toolErr) {
             const errMsg = `Error: ${toolErr.message}`;
             results.push(errMsg);
+            executedActions.push({ name: action.name, args: action.args, ok: false, error: toolErr.message });
             sendEvent('tool_result', { name: action.name, output: errMsg });
           }
         }
@@ -343,8 +366,9 @@ const server = http.createServer(async (req, res) => {
       try {
         const response = await chatWithOllama({
           baseUrl: config.ollamaUrl,
-          model: config.models.chat,
+          model: activeModel,
           messages,
+          executedActions,
           maxTokens,
           onToken: (tok) => sendEvent('token', { text: tok })
         });
@@ -356,7 +380,7 @@ const server = http.createServer(async (req, res) => {
         sendEvent('done', { elapsed, text: response.message.content });
         res.end();
 
-        if (shouldSpeak && response.message.content) {
+        if (allowSpeak && response.message.content) {
           resumedAfterTts = true;
           speak(response.message.content)
             .catch((e) => console.error('[Daemon] TTS error:', e.message))
@@ -394,10 +418,11 @@ async function startDaemon() {
   console.log('[Daemon] Running pre-flight system scan...');
   profile = await runSystemScan();
   config = JSON.parse(await fs.readFile(CONFIG_PATH, 'utf8'));
+  if (config.domain) profile.domain = config.domain;
   messages = [{ role: 'system', content: buildSystemPrompt(profile) }];
 
   server.listen(PORT, HOST, () => {
-    console.log(`[Daemon] Lennox API listening on http://${HOST}:${PORT}`);
+    console.log(`[Daemon] Lennox API listening on http://${HOST}:${PORT} (headless=${IS_HEADLESS})`);
   });
 
   warmModel(config.ollamaUrl, config.models.chat).then(() => {
@@ -405,9 +430,11 @@ async function startDaemon() {
     console.log(`[Daemon] Model ${config.models.chat} warm in RAM`);
   });
 
-  ensureVoice().catch((err) => {
-    console.error('[Daemon] Background voice init warning:', err.message);
-  });
+  if (!IS_HEADLESS) {
+    ensureVoice().catch((err) => {
+      console.error('[Daemon] Background voice init warning:', err.message);
+    });
+  }
 }
 
 process.on('SIGINT', () => {

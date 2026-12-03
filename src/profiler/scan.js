@@ -10,11 +10,21 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const ROOT_DIR = path.resolve(__dirname, '../..');
 const CONFIG_DIR = path.join(ROOT_DIR, 'config');
+const LENNOX_CONFIG_PATH = path.join(CONFIG_DIR, 'lennox.json');
 
 async function run(cmd, args = [], timeout = 5000) {
   try {
     const { stdout } = await execFileAsync(cmd, args, { timeout });
     return stdout.trim();
+  } catch {
+    return null;
+  }
+}
+
+async function readExistingConfig() {
+  try {
+    const raw = await fs.readFile(LENNOX_CONFIG_PATH, 'utf8');
+    return JSON.parse(raw);
   } catch {
     return null;
   }
@@ -184,7 +194,7 @@ async function probeOllama(baseUrl = 'http://127.0.0.1:11434') {
     const res = await fetch(`${baseUrl}/api/tags`, {
       signal: AbortSignal.timeout(3000)
     });
-    if (!res.ok) return { running: false, models: [] };
+    if (!res.ok) return { running: false, baseUrl, models: [] };
     const data = await res.json();
     return {
       running: true,
@@ -200,9 +210,8 @@ async function probeOllama(baseUrl = 'http://127.0.0.1:11434') {
 }
 
 async function ensureDefaultConfig(ollamaInfo) {
-  const configPath = path.join(CONFIG_DIR, 'lennox.json');
   try {
-    await fs.access(configPath);
+    await fs.access(LENNOX_CONFIG_PATH);
     return;
   } catch {
     const modelNames = ollamaInfo.models.map((m) => m.name);
@@ -210,14 +219,15 @@ async function ensureDefaultConfig(ollamaInfo) {
       modelNames.find((n) => n.startsWith('qwen2.5:')) ||
       modelNames.find((n) => n.startsWith('qwen')) ||
       modelNames[0] ||
-      'qwen2.5:7b';
+      'qwen2.5:1.5b';
 
     const preferredCode =
-      modelNames.find((n) => n.includes('coder')) || preferredChat;
+      modelNames.find((n) => n.includes('coder')) || 'qwen2.5-coder:7b';
 
     const defaults = {
       name: 'Lennox',
-      ollamaUrl: 'http://127.0.0.1:11434',
+      domain: 'thefortress.tech',
+      ollamaUrl: ollamaInfo.baseUrl || 'http://127.0.0.1:11434',
       models: {
         chat: preferredChat,
         code: preferredCode
@@ -226,16 +236,19 @@ async function ensureDefaultConfig(ollamaInfo) {
       auditLogPath: 'logs/audit.jsonl'
     };
 
-    await fs.writeFile(configPath, JSON.stringify(defaults, null, 2) + '\n');
+    await fs.writeFile(LENNOX_CONFIG_PATH, JSON.stringify(defaults, null, 2) + '\n');
   }
 }
 
 export async function runSystemScan() {
+  const existingConfig = await readExistingConfig();
+  const ollamaBaseUrl = existingConfig?.ollamaUrl || 'http://127.0.0.1:11434';
+
   const [osInfo, hardware, environment, ollama] = await Promise.all([
     parseOsRelease(),
     getHardware(),
     getEnvironmentStatus(),
-    probeOllama()
+    probeOllama(ollamaBaseUrl)
   ]);
 
   const adapter = resolveDistroAdapter(osInfo);
@@ -244,6 +257,7 @@ export async function runSystemScan() {
     scannedAt: new Date().toISOString(),
     hostname: os.hostname(),
     user: os.userInfo().username,
+    domain: existingConfig?.domain || 'thefortress.tech',
     os: osInfo,
     adapter,
     hardware,
@@ -259,7 +273,6 @@ export async function runSystemScan() {
   return profile;
 }
 
-// Allow direct CLI execution via `npm run scan`
 if (process.argv[1] === __filename) {
   const profile = await runSystemScan();
   console.log('\n=== LENNOX PRE-FLIGHT SYSTEM PROFILE ===');

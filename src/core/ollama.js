@@ -35,9 +35,7 @@ export async function warmModel(baseUrl, model) {
       body: JSON.stringify({ model, messages: [], keep_alive: '20m' }),
       signal: AbortSignal.timeout(45000)
     });
-  } catch {
-    // Non-fatal: model will load on first prompt
-  }
+  } catch {}
 }
 
 export function chatWithOllama({

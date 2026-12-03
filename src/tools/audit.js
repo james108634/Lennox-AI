@@ -20,7 +20,15 @@ export async function readRecentAudit(limit = 10) {
   try {
     const raw = await fs.readFile(AUDIT_FILE, 'utf8');
     const lines = raw.trim().split('\n').filter(Boolean);
-    return lines.slice(-limit).map((l) => JSON.parse(l));
+    const out = [];
+    for (const line of lines.slice(-limit)) {
+      try {
+        out.push(JSON.parse(line));
+      } catch {
+        out.push({ timestamp: new Date().toISOString(), status: 'parse_error', raw: line.slice(0, 120) });
+      }
+    }
+    return out;
   } catch {
     return [];
   }

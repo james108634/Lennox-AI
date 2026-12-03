@@ -17,7 +17,8 @@ const CONFIG_PATH = path.resolve(__dirname, '../../config/lennox.json');
 const MAX_HISTORY_MESSAGES = 4;
 
 function buildSystemPrompt(profile) {
-  return `You are Lennox, a local-first native AI assistant on ${profile.os.prettyName} (${profile.adapter.family}/${profile.adapter.pkgManager}, ${profile.hardware.totalRamGB}GB RAM) for thefortress.tech.
+  const domain = profile?.domain || 'thefortress.tech';
+  return `You are Lennox, a local-first native AI assistant on ${profile.os.prettyName} (${profile.adapter.family}/${profile.adapter.pkgManager}, ${profile.hardware.totalRamGB}GB RAM) for ${domain}.
 You DO have local Linux diagnostic access and Polkit-gated control when tools execute. Never claim a command, service restart, URL open, or file change occurred unless an executed tool result in this turn confirms it.
 Keep answers natural and brief (2 sentences max for system summaries, suitable for speaking aloud). Never repeat bullet lists already shown on screen.`;
 }
@@ -50,6 +51,7 @@ async function main() {
   console.log('\n[Lennox] Running pre-flight system check...');
   const profile = await runSystemScan();
   const config = await loadConfig();
+  if (config.domain) profile.domain = config.domain;
 
   process.stdout.write(`[Lennox] Warming up ${config.models.chat} in RAM...`);
   await warmModel(config.ollamaUrl, config.models.chat);
@@ -117,6 +119,7 @@ async function main() {
 
       if (userText === '/scan') {
         const fresh = await runSystemScan();
+        if (config.domain) fresh.domain = config.domain;
         messages[0].content = buildSystemPrompt(fresh);
         console.log(`[Lennox] Re-scanned: ${fresh.os.prettyName} | Failed units: ${fresh.environment.failedSystemdUnits.length}`);
         continue;

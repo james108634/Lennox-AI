@@ -3,9 +3,9 @@ import { promisify } from 'node:util';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-const SCREENSHOT_HELPER = path.join(path.dirname(fileURLToPath(import.meta.url)), 'portal_screenshot.py');
 import { logAudit } from './audit.js';
 
+const SCREENSHOT_HELPER = path.join(path.dirname(fileURLToPath(import.meta.url)), 'portal_screenshot.py');
 const execFileAsync = promisify(execFile);
 const SAFE_TOKEN = /^[a-zA-Z0-9@._+-]+$/;
 
@@ -39,37 +39,38 @@ function parseLspciDrivers(raw) {
   const results = [];
 
   for (const block of blocks) {
-    const lines = block.split("\n").map((l) => l.trim()).filter(Boolean);
+    const lines = block.split('\n').map((l) => l.trim()).filter(Boolean);
     if (!lines.length) continue;
-    const header = lines[0].replace(/^[0-9a-f:.]+\s+/i, "");
+    const header = lines[0].replace(/^[0-9a-f:.]+\s+/i, '');
     if (!interesting.test(header) || /Host Bridge|Dummy/i.test(header)) continue;
 
-    let label = "Device";
-    if (/VGA|3D|Display/i.test(header)) label = "GPU";
-    else if (/Wireless|Network/i.test(header)) label = "Wi-Fi";
-    else if (/Ethernet/i.test(header)) label = "Ethernet";
-    else if (/Audio/i.test(header)) label = "Audio";
-    else if (/NVMe|SATA/i.test(header)) label = "Storage";
-    else if (/Bluetooth/i.test(header)) label = "Bluetooth";
+    let label = 'Device';
+    if (/VGA|3D|Display/i.test(header)) label = 'GPU';
+    else if (/Wireless|Network/i.test(header)) label = 'Wi-Fi';
+    else if (/Ethernet/i.test(header)) label = 'Ethernet';
+    else if (/Audio/i.test(header)) label = 'Audio';
+    else if (/NVMe|SATA/i.test(header)) label = 'Storage';
+    else if (/Bluetooth/i.test(header)) label = 'Bluetooth';
 
     const cleanName = header
-      .replace(/^[^:]+:\s*/, "")
-      .replace(/Advanced Micro Devices, Inc\.\s*(\[AMD(?:\/ATI)?\]\s*)?/i, "AMD ")
-      .replace(/Realtek Semiconductor Co\., Ltd\.\s*/i, "Realtek ")
-      .replace(/Intel Corporation\s*/i, "Intel ")
-      .replace(/\s*\(rev [^)]+\)/i, "")
+      .replace(/^[^:]+:\s*/, '')
+      .replace(/Advanced Micro Devices, Inc\.\s*(\[AMD(?:\/ATI)?\]\s*)?/i, 'AMD ')
+      .replace(/Realtek Semiconductor Co\., Ltd\.\s*/i, 'Realtek ')
+      .replace(/Intel Corporation\s*/i, 'Intel ')
+      .replace(/\s*\(rev [^)]+\)/i, '')
       .slice(0, 48)
       .trim();
 
-    const driverLine = lines.find((l) => l.startsWith("Kernel driver in use:"));
-    const driver = driverLine ? driverLine.replace("Kernel driver in use:", "").trim() : "MISSING";
+    const driverLine = lines.find((l) => l.startsWith('Kernel driver in use:'));
+    const driver = driverLine ? driverLine.replace('Kernel driver in use:', '').trim() : 'MISSING';
     results.push(`${label}: ${cleanName} [${driver}]`);
   }
   return results;
 }
 
 function getPackageCommands(adapter, pkgName) {
-  switch (adapter?.pkgManager) {
+  const pkgManager = adapter?.pkgManager || 'apt';
+  switch (pkgManager) {
     case 'apt':
       return { search: ['apt-cache', ['search', pkgName]], install: ['apt-get', ['install', '-y', pkgName]] };
     case 'dnf':
@@ -79,12 +80,13 @@ function getPackageCommands(adapter, pkgName) {
     case 'zypper':
       return { search: ['zypper', ['search', pkgName]], install: ['zypper', ['install', '-y', pkgName]] };
     default:
-      throw new Error(`Unsupported package manager: ${adapter?.pkgManager}`);
+      throw new Error(`Unsupported package manager: ${pkgManager}`);
   }
 }
 
-export async function executeTool(name, rawArgs, { profile, askApproval, announce }) {
+export async function executeTool(name, rawArgs, { profile = {}, askApproval, announce = () => {} }) {
   const args = typeof rawArgs === 'string' ? JSON.parse(rawArgs || '{}') : (rawArgs || {});
+
   if (name === 'open_url') {
     let target = String(args.url || '').trim();
     if (!target) throw new Error('No URL or site provided.');
@@ -95,14 +97,20 @@ export async function executeTool(name, rawArgs, { profile, askApproval, announc
     if (!['http:', 'https:'].includes(parsed.protocol)) {
       throw new Error('Only http and https URLs are allowed.');
     }
-    await execFileAsync('xdg-open', [parsed.toString()], { timeout: 8000 });
-    await logAudit({ tool: name, tier: 2, command: `xdg-open ${parsed.toString()}`, status: 'executed' });
+    const res = await execSafe('xdg-open', [parsed.toString()], 8000);
+    await logAudit({
+      tool: name,
+      tier: 2,
+      command: `xdg-open ${parsed.toString()}`,
+      status: res.ok ? 'executed' : 'failed',
+      error: res.ok ? undefined : res.stderr
+    });
+    if (!res.ok) {
+      return `Unable to open ${parsed.toString()}: ${res.stderr || 'xdg-open failed'}`;
+    }
     return `Opened ${parsed.toString()} in your default browser.`;
   }
 
-
-
-  // TIER 1: READ-ONLY
   if (name === 'get_system_status') {
     const [df, failed] = await Promise.all([
       execSafe('df', ['-h', '--output=target,size,used,avail,pcent', '/']),
@@ -133,10 +141,12 @@ export async function executeTool(name, rawArgs, { profile, askApproval, announc
     const devices = parseLspciDrivers(lspci.stdout || '');
     const missing = devices.filter((d) => d.includes('[MISSING]'));
     const hasBtModule = /\bbtusb\b/.test(btCheck.stdout || '');
+    const family = profile?.adapter?.family || 'debian';
+    const pkgManager = profile?.adapter?.pkgManager || 'apt';
     const driverSource =
-      profile.adapter.family === 'debian'
+      family === 'debian'
         ? 'Ubuntu kernel / linux-firmware / ubuntu-drivers (apt)'
-        : `${profile.adapter.family} kernel / ${profile.adapter.pkgManager}`;
+        : `${family} kernel / ${pkgManager}`;
 
     await logAudit({ tool: name, tier: 1, status: 'executed' });
     return [
@@ -203,7 +213,7 @@ export async function executeTool(name, rawArgs, { profile, askApproval, announc
 
   if (name === 'search_packages') {
     const query = sanitizeToken(args.query, 'package query');
-    const [cmd, cmdArgs] = getPackageCommands(profile.adapter, query).search;
+    const [cmd, cmdArgs] = getPackageCommands(profile?.adapter, query).search;
     const res = await execSafe(cmd, cmdArgs);
     const lines = (res.stdout || res.stderr).split('\n').slice(0, 8).join('\n');
 
@@ -211,7 +221,6 @@ export async function executeTool(name, rawArgs, { profile, askApproval, announc
     return lines || 'No matching packages found.';
   }
 
-  // TIER 2: SAFE REVERSIBLE FIX
   if (name === 'flush_dns_cache') {
     announce('[Tier 2 - Safe Fix] Flushing local DNS cache via resolvectl flush-caches...');
     const res = await execSafe('resolvectl', ['flush-caches']);
@@ -219,7 +228,6 @@ export async function executeTool(name, rawArgs, { profile, askApproval, announc
     return res.ok ? 'Local DNS cache flushed successfully.' : `Failed to flush DNS cache: ${res.stderr}`;
   }
 
-  // TIER 3: PRIVILEGED ACTION (Polkit pkexec)
   if (name === 'restart_service') {
     const service = sanitizeToken(args.service, 'service name');
     const cmdArgs = ['systemctl', 'restart', service];
@@ -253,7 +261,7 @@ export async function executeTool(name, rawArgs, { profile, askApproval, announc
 
   if (name === 'install_package') {
     const pkg = sanitizeToken(args.package_name, 'package name');
-    const [pkgCmd, pkgArgs] = getPackageCommands(profile.adapter, pkg).install;
+    const [pkgCmd, pkgArgs] = getPackageCommands(profile?.adapter, pkg).install;
     const cmdArgs = [pkgCmd, ...pkgArgs];
     const displayCmd = `pkexec ${cmdArgs.join(' ')}`;
 
@@ -261,7 +269,7 @@ export async function executeTool(name, rawArgs, { profile, askApproval, announc
       tier: 3,
       tool: name,
       command: displayCmd,
-      reason: `Install package "${pkg}" using ${profile.adapter.pkgManager}`
+      reason: `Install package "${pkg}" using ${profile?.adapter?.pkgManager || 'apt'}`
     });
 
     if (!approved) {
@@ -283,8 +291,6 @@ export async function executeTool(name, rawArgs, { profile, askApproval, announc
       : `Failed to install ${pkg}: ${res.stderr}`;
   }
 
-  
-  // TIER 2: NATIVE WAYLAND SCREENSHOT (XDG Desktop Portal)
   if (name === 'take_screenshot') {
     const interactive = Boolean(args.interactive);
     const helperArgs = interactive ? [SCREENSHOT_HELPER, '--interactive'] : [SCREENSHOT_HELPER];
