@@ -17,9 +17,16 @@ const CONFIG_PATH = path.resolve(__dirname, '../../config/lennox.json');
 const MAX_HISTORY_MESSAGES = 4;
 
 function buildSystemPrompt(profile) {
-  return `You are Lennox, a local-first native AI assistant on ${profile.os.prettyName} (${profile.adapter.family}/${profile.adapter.pkgManager}, ${profile.hardware.totalRamGB}GB RAM).
-You DO have local Linux diagnostic access and Polkit-gated control. Never say you lack device access.
+  return `You are Lennox, a local-first native AI assistant on ${profile.os.prettyName} (${profile.adapter.family}/${profile.adapter.pkgManager}, ${profile.hardware.totalRamGB}GB RAM) for thefortress.tech.
+You DO have local Linux diagnostic access and Polkit-gated control when tools execute. Never claim a command, service restart, URL open, or file change occurred unless an executed tool result in this turn confirms it.
 Keep answers natural and brief (2 sentences max for system summaries, suitable for speaking aloud). Never repeat bullet lists already shown on screen.`;
+}
+
+function selectModel(config, route) {
+  if (route === 'coding' && config.models?.code) {
+    return config.models.code;
+  }
+  return config.models?.chat || 'qwen2.5:1.5b';
 }
 
 async function loadConfig() {
@@ -56,7 +63,7 @@ async function main() {
   }
 
   console.log(`[Lennox] Online on ${profile.os.prettyName} (${profile.adapter.family}/${profile.adapter.pkgManager})`);
-  console.log(`[Lennox] Model: ${config.models.chat} | Streaming: ON | Polkit: ${profile.environment.polkitAvailable ? 'Ready' : 'Missing'} | Voice: ${speakEnabled ? 'ON' : 'OFF'}`);
+  console.log(`[Lennox] Models: chat=${config.models.chat}, code=${config.models.code || config.models.chat} | Streaming: ON | Polkit: ${profile.environment.polkitAvailable ? 'Ready' : 'Missing'} | Voice: ${speakEnabled ? 'ON' : 'OFF'}`);
   console.log('[Lennox] Commands: /talk (or v) to speak, /speak to toggle TTS, /scan, /audit, /model <name>, /clear, /exit\n');
 
   if (speakEnabled) {
@@ -126,8 +133,10 @@ async function main() {
       }
 
       if (userText.startsWith('/model ')) {
-        config.models.chat = userText.slice(7).trim();
-        console.log(`[Lennox] Switched active model to: ${config.models.chat}`);
+        const chosen = userText.slice(7).trim();
+        config.models.chat = chosen;
+        config.models.code = chosen;
+        console.log(`[Lennox] Switched active model to: ${chosen}`);
         continue;
       }
 
@@ -156,10 +165,12 @@ async function main() {
       }
 
       const plan = planActions(userText);
-      console.log(`[Route: ${plan.route}${plan.actions.length ? ` -> ${plan.actions.map((a) => a.name).join(', ')}` : ' (chat)'}]`);
+      const activeModel = selectModel(config, plan.route);
+      console.log(`[Route: ${plan.route} -> model=${activeModel}${plan.actions.length ? ` | actions=${plan.actions.map((a) => a.name).join(', ')}` : ' (chat)'}]`);
 
       let promptForModel = userText;
-      let maxTokens = 160;
+      let maxTokens = plan.route === 'coding' ? 320 : 160;
+      const executedActions = [];
 
       if (plan.actions.length > 0) {
         const results = [];
@@ -172,11 +183,14 @@ async function main() {
               announce
             });
             results.push(out);
+            executedActions.push({ name: action.name, args: action.args, ok: true, output: out });
             console.log('\n┌── LIVE LINUX OUTPUT ────────────────────────────────');
             for (const line of out.split('\n')) console.log(`│ ${line}`);
             console.log('└─────────────────────────────────────────────────────');
           } catch (toolErr) {
-            results.push(`Error: ${toolErr.message}`);
+            const errMsg = `Error: ${toolErr.message}`;
+            results.push(errMsg);
+            executedActions.push({ name: action.name, args: action.args, ok: false, error: toolErr.message });
           }
         }
         promptForModel = `User asked: "${userText}"\nThe live Linux output is already displayed to the user:\n${results.join('\n')}\nGive a 2-sentence spoken summary of the key takeaway (do NOT repeat the full list).`;
@@ -193,8 +207,9 @@ async function main() {
       try {
         const response = await chatWithOllama({
           baseUrl: config.ollamaUrl,
-          model: config.models.chat,
+          model: activeModel,
           messages,
+          executedActions,
           maxTokens,
           onToken: (tok) => {
             if (!startedStream) {

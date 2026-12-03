@@ -1,9 +1,10 @@
 {
   "name": "Lennox",
+  "domain": "thefortress.tech",
   "ollamaUrl": "http://127.0.0.1:11434",
   "models": {
     "chat": "qwen2.5:1.5b",
-    "code": "qwen2.5:1.5b"
+    "code": "qwen2.5-coder:7b"
   },
   "cloudFallback": false,
   "auditLogPath": "logs/audit.jsonl"

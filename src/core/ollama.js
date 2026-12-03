@@ -1,6 +1,32 @@
 import http from 'node:http';
 import https from 'node:https';
 
+export const LENNOX_SYSTEM_PROMPT = `You are Lennox, a local-first AI assistant for thefortress.tech.
+Rules:
+- Be direct, practical, and concise.
+- Never claim you ran a command, restarted a service, opened a URL, or modified files unless an executed tool result in this turn confirms it.
+- If no tool was executed and a system action or live external state is requested, say clearly that no tool ran instead of fabricating results.`;
+
+export function buildGroundedMessages(messages = [], executedActions = [], systemPrompt = LENNOX_SYSTEM_PROMPT) {
+  const safeMessages = Array.isArray(messages) ? messages : [];
+  const hasSystem = safeMessages.some((m) => m && m.role === 'system');
+  const out = hasSystem ? [...safeMessages] : [{ role: 'system', content: systemPrompt }, ...safeMessages];
+
+  if (Array.isArray(executedActions) && executedActions.length > 0) {
+    out.push({
+      role: 'system',
+      content: `Executed tool results for this turn:\n${JSON.stringify(executedActions, null, 2)}`
+    });
+  } else {
+    out.push({
+      role: 'system',
+      content: 'No system tools were executed in this turn. Do not claim any system action or file/service change occurred.'
+    });
+  }
+
+  return out;
+}
+
 export async function warmModel(baseUrl, model) {
   try {
     await fetch(`${baseUrl}/api/chat`, {
@@ -14,21 +40,30 @@ export async function warmModel(baseUrl, model) {
   }
 }
 
-export function chatWithOllama({ baseUrl, model, messages, maxTokens = 160, onToken }) {
+export function chatWithOllama({
+  baseUrl,
+  model,
+  messages,
+  executedActions = [],
+  maxTokens = 160,
+  temperature = 0.25,
+  onToken
+}) {
   return new Promise((resolve, reject) => {
     const url = new URL('/api/chat', baseUrl);
     const client = url.protocol === 'https:' ? https : http;
+    const groundedMessages = buildGroundedMessages(messages, executedActions);
 
     const payload = {
       model,
-      messages,
+      messages: groundedMessages,
       stream: true,
       keep_alive: '20m',
       options: {
-        num_ctx: 1024,
+        num_ctx: 2048,
         num_predict: maxTokens,
         repeat_penalty: 1.15,
-        temperature: 0.4
+        temperature
       }
     };
 

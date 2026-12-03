@@ -1,4 +1,5 @@
 const WRITING_STARTERS = /^\s*(draft|write|rewrite|summarize|summarise|compose|explain|what is|who is|tell me about)\b/i;
+const CODING_HINTS = /\b(javascript|node\.?js|python|bash|powershell|sql|regex|function|class|component|bug|stack trace|error|code|git|docker|nginx|soroban|stellar)\b/i;
 const IGNORE_TARGETS = new Set([
   'my', 'the', 'a', 'an', 'this', 'that', 'it', 'our', 'all', 'of',
   'computer', 'machine', 'system', 'laptop', 'pc', 'ubuntu', 'linux'
@@ -21,7 +22,7 @@ const SERVICE_ALIASES = {
 };
 
 function normalizeSpokenLinux(text) {
-  return text
+  return String(text || '')
     .trim()
     .replace(/\bblue\s+tooth\b/gi, 'bluetooth')
     .replace(/\bnetwork\s+manager\b/gi, 'NetworkManager')
@@ -38,42 +39,43 @@ function resolveServiceName(raw) {
 }
 
 export function planActions(text) {
-
   const clean = normalizeSpokenLinux(text);
   const actions = [];
 
   // Tier 2: Open website or web search in default browser
   const urlSearchMatch = clean.match(/\b(?:search(?: google)? for|google)\s+(.+)$/i);
   if (urlSearchMatch && !/\b(status|driver|wifi|wi-fi|bluetooth|screenshot|service|log|package|packages)\b/i.test(clean)) {
-    const query = urlSearchMatch[1].replace(/[.?!]+$/, "").trim();
-    actions.push({
-      name: "open_url",
-      args: { url: `https://www.google.com/search?q=${encodeURIComponent(query)}` }
-    });
+    const query = urlSearchMatch[1].replace(/[.?!]+$/, '').trim();
+    if (query) {
+      actions.push({
+        name: 'open_url',
+        args: { url: `https://www.google.com/search?q=${encodeURIComponent(query)}` }
+      });
+    }
   }
 
   const openMatch = clean.match(/\b(?:open|launch|go to|visit)\s+(?:the\s+)?([a-z0-9.-]+(?:\.[a-z]{2,})?(?:\/\S*)?)\b/i);
-  if (openMatch) {
-    const rawSite = openMatch[1].toLowerCase().replace(/[.?!]+$/, "");
+  if (openMatch && actions.length === 0) {
+    const rawSite = openMatch[1].toLowerCase().replace(/[.?!]+$/, '');
     const shortcuts = {
-      google: "https://www.google.com",
-      youtube: "https://www.youtube.com",
-      github: "https://github.com",
-      gmail: "https://mail.google.com",
-      ubuntu: "https://ubuntu.com",
-      canonical: "https://canonical.com"
+      google: 'https://www.google.com',
+      youtube: 'https://www.youtube.com',
+      github: 'https://github.com',
+      gmail: 'https://mail.google.com',
+      ubuntu: 'https://ubuntu.com',
+      canonical: 'https://canonical.com'
     };
     if (shortcuts[rawSite]) {
-      actions.push({ name: "open_url", args: { url: shortcuts[rawSite] } });
+      actions.push({ name: 'open_url', args: { url: shortcuts[rawSite] } });
     } else if (/^[a-z0-9-]+\.[a-z]{2,}(?:\/\S*)?$/i.test(rawSite)) {
-      actions.push({ name: "open_url", args: { url: `https://${rawSite}` } });
+      actions.push({ name: 'open_url', args: { url: `https://${rawSite}` } });
     }
   }
 
   const looksLikeWriting = WRITING_STARTERS.test(clean);
   const explicitLocalCheck = /\b(check|diagnose|inspect|restart|restore|reset|reload|flush|system status|my wifi|my network|my drivers|my hardware|my status|screenshot|screen shot)\b/i.test(clean);
-  if (looksLikeWriting && !explicitLocalCheck) {
-    return { route: 'general', actions: [] };
+  if (looksLikeWriting && !explicitLocalCheck && actions.length === 0) {
+    return { route: CODING_HINTS.test(clean) ? 'coding' : 'general', actions: [] };
   }
 
   // Tier 3: Restart / restore / reset a systemd service
@@ -103,7 +105,6 @@ export function planActions(text) {
     actions.push({ name: 'flush_dns_cache', args: {} });
   }
 
-  
   // Tier 2: Native Wayland screenshot via XDG Desktop Portal
   if (/\b(screenshot|screen\s*shot|screen\s*cap|capture\s+(?:this|the|my)\s+(?:window|screen|desktop))\b/i.test(clean)) {
     const interactive = /\b(window|area|selection|region|choose|pick)\b/i.test(clean);
@@ -148,8 +149,12 @@ export function planActions(text) {
     actions.push({ name: 'check_network_wifi', args: {} });
   }
 
+  if (actions.length > 0) {
+    return { route: 'system', actions };
+  }
+
   return {
-    route: actions.length > 0 ? 'system' : 'general',
-    actions
+    route: CODING_HINTS.test(clean) ? 'coding' : 'general',
+    actions: []
   };
 }
